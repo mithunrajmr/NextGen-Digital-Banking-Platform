@@ -1,14 +1,16 @@
 # Project Status
-Last updated: 2026-08-22 (PR #2 + PR #3 integrated into `develop`)
+Last updated: 2026-08-22 (Phase 1 integration milestone locked in — `develop` at `38eb06a`)
 
 ## Current Phase
-Phase 1: Module Development — Account & Card, Auth & Customer (PR #2), and Transaction & UPI (PR #3) now integrated into the `develop` branch and building as one app.
+**Phase 1: Module Development — integration complete.** All three teammate pull requests are merged into `develop`: PR #1 (Account & Card, Nikhita), PR #2 (Auth & Customer, Farooq), and PR #3 (Transaction & UPI, Divya). `develop` was fast-forwarded from `f0fa595` to `38eb06a` after the merged tree passed `mvn clean test` (168 tests) and `npm run build`. All three PR head commits are ancestors of `develop`, so the branch is the single unified app.
+
+Phase 2 is not blocked on integration any more. The remaining Phase 1 gaps are listed under "Integration follow-ups" — the notable one is that the Accounts & Cards **UI tab** is still unreachable (its backend is merged and tested).
 
 ## Component Status
 | Component | Status | Notes |
 |---|---|---|
 | `common` package | Verified | Enums, Money, Phone, Email, PAN, Aadhaar (Verhoeff validated), ApiError DTO, Outbox pattern compiled and passed 3 unit tests (`mvn test`) |
-| Database schema (Flyway) | Migrations combined | `V1__initial_schema.sql`, `V2__staff_activation_tokens.sql`, `V3__customer_number.sql`, `V4__auth_otps.sql` (PR #2), and `V5__upi_pin_lockout.sql` (PR #3, renamed from `V2__…` on integration to resolve the version collision). Re-verify `mvn test` and `ddl-auto: validate` against a fresh Postgres after this merge |
+| Database schema (Flyway) | Migrations combined — **not verified against a live DB** | `V1__initial_schema.sql`, `V2__staff_activation_tokens.sql`, `V3__customer_number.sql`, `V4__auth_otps.sql` (PR #2), and `V5__upi_pin_lockout.sql` (PR #3, renamed from `V2__…` on integration to resolve the version collision). Numbering is contiguous V1–V5 with no duplicates. **Not verified — Postgres was not started during the integration**, so Flyway application order and `ddl-auto: validate` are still unconfirmed on the merged schema. Run this before the next demo |
 | `docker-compose.yml` | Configured | Postgres 16 container, empty schema init, Flyway owns schema |
 | `DOCKER-GUIDE.md` | Verified | Docker onboarding guide & troubleshooting documentation created |
 | `TEAM-MESSAGE.md` | Verified | Team kickoff brief & module assignments |
@@ -32,10 +34,19 @@ Phase 1: Module Development — Account & Card, Auth & Customer (PR #2), and Tra
 | `ai-loan-service` | Scaffolding done | Bare FastAPI app in `ai-loan-service/app/main.py` with `/health` endpoint |
 | frontend shared components | Shared library built | `LedgerCard`, `StatusBadge`, `Button`, `DataTable`, `FormField` |
 
-## Verified on the merged tree (2026-08-22, PR #2 + PR #3 integration)
-- `mvn clean test` → **BUILD SUCCESS**, `Tests run: 168, Failures: 0, Errors: 0, Skipped: 0` across all 21 test classes (166 main + 21 test sources compiled, Java 21).
-- `npm run build` → **clean production bundle** (72 modules, `vite v5.4.21`), confirming the `App.jsx` and `vite.config.js` conflict resolutions.
-- Not yet re-run against a live database: Flyway V1–V5 application and `ddl-auto: validate` on a fresh Postgres. Do this before the next demo — it is the one check the unit suite cannot cover.
+## Phase 1 integration milestone — verified 2026-08-22 on `develop` @ `38eb06a`
+Commands run on the merged tree immediately before and after the fast-forward; output observed, not inferred:
+
+- `mvn clean test` → **BUILD SUCCESS**, `Tests run: 168, Failures: 0, Errors: 0, Skipped: 0` across all 21 test classes. 166 main + 21 test sources compiled clean on Java 21 (`release 21`).
+- `npm run build` → **exit 0**, `vite v5.4.21`, 72 modules transformed → `index.html` 0.81 kB, CSS 28.57 kB, JS 235.01 kB (gzip 68.11 kB). Confirms the `App.jsx` and `vite.config.js` conflict resolutions.
+- `git merge --ff-only integration/unify-prs` → **fast-forward `f0fa595` → `38eb06a`**, no merge commit created. All three PR heads (`9e3fad4`, `575a0a7`, `de1f9f6`) confirmed ancestors of `develop`.
+- Authorship preserved across the integration: 11 commits by Farooq, 5 by manjunathy (Divya's branch), 2 integration commits.
+- Net effect vs the pre-merge `develop`: 176 files changed, +16,808 / −27 lines.
+
+**Not verified — Postgres was never started during this integration.** Flyway V1–V5 application against a fresh database and Hibernate `ddl-auto: validate` on the combined schema remain unconfirmed. This is the one class of failure the unit suite structurally cannot catch (the tests do not touch a datasource), so treat it as an open risk until run:
+```bash
+docker compose up -d && cd backend && mvn spring-boot:run
+```
 
 ## Integration follow-ups (from the PR #2 + PR #3 unification, 2026-08-22)
 The app builds and each module works, but these seams were left open by the merge and need a follow-up pass:
@@ -102,8 +113,13 @@ Vite proxies `/api` and `/actuator` to `localhost:8080`, so the browser stays sa
 - **UPI PIN state was reset for local usability**: both profiles were left PIN-locked until 2026-08-13 by the BR-UPI-002 lockout evidence, and their PINs had been rotated by the change-PIN tests, so neither could be used from the UI. Both now have `hashed_pin` = BCrypt(`1234`) with the counters cleared, written directly with SQL. `divya@nextgen` has already used its 10 daily UPI payments, so pay from `ankit@nextgen` today or wait for the UTC day to roll over.
 
 ## Next Steps
-1. Farooq completes Auth & Customer modules — this unblocks real RBAC enforcement (`@EnableMethodSecurity`) and removes the need to seed `cust_profiles` rows by hand.
-2. Ankit hooks Event Listeners to the Notification and Audit log pipeline; the outbox is already producing `TransactionInitiated/Completed/Failed`, `UPIPaymentCompleted`, `UPIPINChanged`, and `AccountOpened` events.
-3. Ankit builds Beneficiaries (out of scope for Divya's transaction/UPI work).
-4. Nikhita fixes the `LedgerCard` default import in `AccountDashboard.jsx` (see Known Issues); the Accounts & Cards tab can then be restored to `App.jsx` in one line.
+Ordered by what unblocks the most work. Items 1–2 close out Phase 1; 3–5 are Phase 2.
+
+1. **Verify the merged schema against a live Postgres** — the only unverified item in the integration (see the milestone section). `docker compose up -d && mvn spring-boot:run`, confirm Flyway applies V1–V5 in order, `ddl-auto: validate` passes, and `/actuator/health` reports `db: UP`. Do this before any demo.
+2. **Nikhita fixes the `LedgerCard` default import** in `AccountDashboard.jsx:2` (see Known Issues) — one line, after which the Accounts & Cards tab can be added to `App.jsx` in one more. This is the last module missing from the unified UI.
+3. **Wire Transaction/UPI to the authenticated customer** and confirm their endpoints sit behind `SecurityConfig` (see Integration follow-ups). They were built and verified before auth existed, so this seam has never been exercised.
+4. Ankit hooks Event Listeners to the Notification and Audit log pipeline; the outbox is already producing `TransactionInitiated/Completed/Failed`, `UPIPaymentCompleted`, `UPIPINChanged`, and `AccountOpened` events.
+5. Ankit builds Beneficiaries (out of scope for Divya's transaction/UPI work). Farooq starts the `loan` module against the `ai-loan-service` scaffold.
+
+~~1. Farooq completes Auth & Customer modules~~ — **done**, merged as PR #2 on 2026-08-22. RBAC enforcement is live (`@EnableMethodSecurity(prePostEnabled = true)`) and `cust_profiles` rows no longer need hand-seeding.
 
