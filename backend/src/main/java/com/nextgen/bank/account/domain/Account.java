@@ -16,7 +16,6 @@ import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Currency;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -160,7 +159,7 @@ public class Account {
     }
 
     public void close() {
-        if (this.status != AccountStatus.CLOSURE_REQUESTED && this.status != AccountStatus.ACTIVE) {
+        if (this.status != AccountStatus.CLOSURE_REQUESTED) {
             throw new BusinessException(
                     "Cannot close account in state: " + this.status,
                     HttpStatus.BAD_REQUEST,
