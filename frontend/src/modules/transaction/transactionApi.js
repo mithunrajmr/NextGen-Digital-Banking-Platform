@@ -1,71 +1,41 @@
-const API_BASE = '/api/v1';
+import { apiClient } from '../auth-customer/apiClient.js';
 
 /**
- * Shared request helper.
+ * Transaction Engine API.
  *
- * The Transaction Engine communicates business-rule rejections through the ApiError body
+ * All calls route through the shared apiClient, which attaches the auth module's JWT as
+ * `Authorization: Bearer <token>`. SecurityConfig ends with `anyRequest().authenticated()`, so a
+ * bare fetch() here returns 401 regardless of the signed-in session.
+ *
+ * The engine communicates business-rule rejections through the ApiError body
  * ({ statusCode, errorCode, message }), not just the HTTP status. Those rejections are the
- * interesting part of this module — daily ceilings, duplicate shields, idempotency — so the
- * thrown Error carries `errorCode` and `status` through to the UI instead of being flattened
- * into a generic "request failed".
+ * interesting part of this module — daily ceilings, duplicate shields, idempotency — and apiClient
+ * lifts `errorCode` and `status` onto the thrown Error so the UI can render them verbatim instead
+ * of a generic "request failed".
  */
-async function request(path, { method = 'GET', body, headers = {} } = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
-    body: body ? JSON.stringify(body) : undefined
-  });
-
-  const raw = await res.text();
-  let data = null;
-  if (raw) {
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      data = { message: raw };
-    }
-  }
-
-  if (!res.ok) {
-    const error = new Error(data?.message || `Request failed with status ${res.status}`);
-    error.errorCode = data?.errorCode || `HTTP_${res.status}`;
-    error.status = res.status;
-    throw error;
-  }
-  return data;
-}
 
 export function fetchAccounts(customerId) {
-  return request(`/accounts?customerId=${encodeURIComponent(customerId)}`);
+  return apiClient.get(`/accounts?customerId=${encodeURIComponent(customerId)}`);
 }
 
 export function fetchBalance(accountId) {
-  return request(`/accounts/${accountId}/balance`);
+  return apiClient.get(`/accounts/${encodeURIComponent(accountId)}/balance`);
 }
 
 export function openAccount({ customerId, accountType, currency = 'INR' }) {
-  return request('/accounts', {
-    method: 'POST',
-    body: { customerId, accountType, currency }
-  });
+  return apiClient.post('/accounts', { customerId, accountType, currency });
 }
 
 export function fetchHistory(accountId) {
-  return request(`/transactions/history?accountId=${encodeURIComponent(accountId)}`);
+  return apiClient.get(`/transactions/history?accountId=${encodeURIComponent(accountId)}`);
 }
 
 export function deposit({ destinationAccountId, amount, narrative }) {
-  return request('/transactions/deposit', {
-    method: 'POST',
-    body: { destinationAccountId, amount, narrative }
-  });
+  return apiClient.post('/transactions/deposit', { destinationAccountId, amount, narrative });
 }
 
 export function withdraw({ sourceAccountId, amount, narrative }) {
-  return request('/transactions/withdraw', {
-    method: 'POST',
-    body: { sourceAccountId, amount, narrative }
-  });
+  return apiClient.post('/transactions/withdraw', { sourceAccountId, amount, narrative });
 }
 
 /**
@@ -73,11 +43,11 @@ export function withdraw({ sourceAccountId, amount, narrative }) {
  * original transaction rather than moving money twice.
  */
 export function transfer({ sourceAccountId, destinationAccountId, amount, narrative }, idempotencyKey) {
-  return request('/transactions/transfer', {
-    method: 'POST',
-    headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {},
-    body: { sourceAccountId, destinationAccountId, amount, narrative }
-  });
+  return apiClient.post(
+    '/transactions/transfer',
+    { sourceAccountId, destinationAccountId, amount, narrative },
+    { headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {} }
+  );
 }
 
 export function newIdempotencyKey() {

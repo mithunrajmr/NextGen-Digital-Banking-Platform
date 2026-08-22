@@ -67,6 +67,7 @@ export async function request(endpoint, options = {}) {
   } catch (networkErr) {
     const error = new Error('Unable to connect to the banking server. Please check your network connection.');
     error.isNetworkError = true;
+    error.errorCode = 'NETWORK_ERROR';
     throw error;
   }
 
@@ -94,7 +95,9 @@ export async function request(endpoint, options = {}) {
 
   if (!response.ok) {
     let errorMessage = 'An unexpected banking service error occurred.';
-    let errorCode = 'API_ERROR';
+    // Modules render this code verbatim as the diagnostic badge, so fall back to the HTTP status
+    // rather than a flat 'API_ERROR' when the response carries no ApiError body.
+    let errorCode = `HTTP_${response.status}`;
     let fieldErrors = [];
 
     if (data && typeof data === 'object') {

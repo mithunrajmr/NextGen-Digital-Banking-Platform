@@ -7,22 +7,13 @@ import { StaffActivationView } from './modules/auth-customer/StaffActivationView
 import { CustomerProfileView } from './modules/auth-customer/CustomerProfileView.jsx';
 import { StaffKycView } from './modules/auth-customer/StaffKycView.jsx';
 import { AdminStaffManagementView } from './modules/auth-customer/AdminStaffManagementView.jsx';
+import { AccountDashboard } from './modules/account-card';
 import { TransactionWorkspace } from './modules/transaction';
 import { UpiWorkspace } from './modules/upi-notification-audit';
 import { ComponentShowcase } from './components/ComponentShowcase.jsx';
 import { Button } from './components/Button.jsx';
 import { StatusBadge } from './components/StatusBadge.jsx';
-import { IconUser, IconShield, IconUsers, IconPalette, IconRefresh, IconLock } from './components/Icons.jsx';
-
-// Local/demo customer identities for the operator-style Transaction and UPI consoles.
-// TODO(unify): the Transaction and UPI modules take an explicit customerId, while the auth
-// system resolves identity from the JWT. Until those modules are wired to the authenticated
-// customer's profile id (and their endpoints secured under SecurityConfig), the acting customer
-// is chosen here. See docs/PROJECT-STATUS.md "Integration follow-ups".
-const SEEDED_CUSTOMERS = [
-  { id: 'aaaaaaaa-0000-0000-0000-000000000001', label: 'Divya Payer' },
-  { id: 'bbbbbbbb-0000-0000-0000-000000000002', label: 'Ankit Payee' },
-];
+import { IconUser, IconShield, IconUsers, IconPalette, IconRefresh, IconLock, IconCreditCard, IconAlertTriangle } from './components/Icons.jsx';
 
 const NAV_BUTTON_BASE = {
   display: 'inline-flex',
@@ -43,16 +34,79 @@ const navButtonStyle = (active) => ({
   color: active ? 'var(--color-gold-500)' : 'var(--color-pine-950)',
 });
 
+const NOTICE_BASE = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 'var(--space-3)',
+  padding: 'var(--space-4)',
+  borderRadius: 'var(--radius-md)',
+};
+
+/**
+ * Shown to a customer who is authenticated but has no cust_profiles row yet. The banking modules are
+ * foreign-keyed to that row, so there is no customerId to load against — the fix is onboarding, not
+ * an error.
+ */
+function ProfileRequiredNotice({ onGoToProfile }) {
+  return (
+    <div
+      style={{
+        ...NOTICE_BASE,
+        flexDirection: 'column',
+        textAlign: 'center',
+        gap: 'var(--space-4)',
+        padding: 'var(--space-8)',
+        backgroundColor: 'var(--color-info-100, #e8f0fb)',
+        border: '1px solid var(--color-info-600, #2563eb)',
+        color: 'var(--color-pine-950)',
+      }}
+      role="status"
+    >
+      <IconUser size={36} />
+      <div>
+        <h3 style={{ margin: 0, fontFamily: 'var(--font-display)' }}>Complete your customer profile</h3>
+        <p style={{ margin: 'var(--space-2) 0 0', color: 'var(--color-text-secondary)', maxWidth: '520px' }}>
+          Accounts, transactions and UPI are all tied to your customer profile. Add your personal
+          details, address and nominee to unlock them.
+        </p>
+      </div>
+      <Button variant="primary" onClick={onGoToProfile}>
+        Go to Customer Profile &amp; KYC
+      </Button>
+    </div>
+  );
+}
+
 function MainApp() {
-  const { isAuthenticated, user, role, logout } = useAuth();
+  const {
+    isAuthenticated,
+    isLoading,
+    user,
+    role,
+    logout,
+    customerId,
+    customerProfile,
+    hasProfile,
+    isProfileLoading,
+    profileError,
+    refreshCustomerProfile,
+  } = useAuth();
+
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
   const [activeTab, setActiveTab] = useState('profile');
-  const [customerId, setCustomerId] = useState(SEEDED_CUSTOMERS[0].id);
+
+  // Staff and admin have no cust_profiles row of their own, so the operator-style consoles need an
+  // explicit subject. Customers never see this — they always act as themselves.
+  const [operatorCustomerId, setOperatorCustomerId] = useState('');
 
   const isAdmin = role === 'ADMIN';
   const isStaff = role === 'BANK_STAFF';
   const isCustomer = role === 'CUSTOMER';
   const isStaffOrAdmin = isStaff || isAdmin;
+
+  // Identity the banking modules are keyed to: the authenticated customer's cust_profiles id, or
+  // the operator's chosen subject when staff/admin are driving the consoles.
+  const effectiveCustomerId = isCustomer ? customerId : operatorCustomerId.trim();
 
   // Listen to browser navigation (back/forward)
   useEffect(() => {
@@ -79,6 +133,25 @@ function MainApp() {
       setActiveTab('profile');
     }
   }, [role, isAdmin, isStaff, isCustomer]);
+
+  // Wait for the stored token to be validated before deciding what to render, otherwise a reload of
+  // a live session paints the login screen for a frame.
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'var(--color-cream-50)',
+          color: 'var(--color-text-secondary)',
+        }}
+      >
+        Restoring your secure session…
+      </div>
+    );
+  }
 
   // Unauthenticated Navigation Logic
   if (!isAuthenticated) {
@@ -127,7 +200,67 @@ function MainApp() {
     );
   }
 
-  const showActingAsSelector = activeTab === 'transactions' || activeTab === 'upi';
+  const isBankingTab = activeTab === 'accounts' || activeTab === 'transactions' || activeTab === 'upi';
+  const showOperatorSubject = isStaffOrAdmin && isBankingTab;
+
+  /**
+   * Gate the customerId-bound modules on a resolved identity. Rendering them without one produces
+   * requests with an undefined customerId, which the API rejects as a validation error and reads to
+   * the customer as a broken screen.
+   */
+  const withResolvedCustomer = (node) => {
+    if (isCustomer) {
+      if (isProfileLoading) {
+        return (
+          <div style={{ ...NOTICE_BASE, justifyContent: 'center', color: 'var(--color-text-secondary)' }}>
+            Resolving your customer profile…
+          </div>
+        );
+      }
+      if (profileError) {
+        return (
+          <div
+            style={{
+              ...NOTICE_BASE,
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              backgroundColor: 'var(--color-danger-100)',
+              border: '1px solid var(--color-danger-600)',
+              color: 'var(--color-danger-600)',
+            }}
+            role="alert"
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+              <IconAlertTriangle size={18} /> {profileError}
+            </span>
+            <Button variant="secondary" onClick={refreshCustomerProfile}>Retry</Button>
+          </div>
+        );
+      }
+      if (!hasProfile) {
+        return <ProfileRequiredNotice onGoToProfile={() => setActiveTab('profile')} />;
+      }
+      return node;
+    }
+
+    if (!effectiveCustomerId) {
+      return (
+        <div
+          style={{
+            ...NOTICE_BASE,
+            justifyContent: 'center',
+            backgroundColor: 'var(--color-cream-100)',
+            border: '1px dashed var(--color-cream-200)',
+            color: 'var(--color-text-secondary)',
+          }}
+          role="status"
+        >
+          Enter the customer ID you are acting for to load this console.
+        </div>
+      );
+    }
+    return node;
+  };
 
   // Authenticated Portal View
   return (
@@ -168,6 +301,14 @@ function MainApp() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
           <span style={{ fontSize: '0.9rem', color: 'var(--color-cream-100)' }}>
             Signed in as <strong>{user?.username}</strong>
+            {isCustomer && customerProfile?.customerNumber && (
+              <>
+                {' · '}
+                <code style={{ fontFamily: 'var(--font-mono, monospace)', color: 'var(--color-gold-100)' }}>
+                  {customerProfile.customerNumber}
+                </code>
+              </>
+            )}
           </span>
           <Button
             variant="inverse"
@@ -210,6 +351,10 @@ function MainApp() {
           </button>
         )}
 
+        <button type="button" onClick={() => setActiveTab('accounts')} style={navButtonStyle(activeTab === 'accounts')}>
+          <IconCreditCard size={16} /> Accounts & Cards
+        </button>
+
         <button type="button" onClick={() => setActiveTab('transactions')} style={navButtonStyle(activeTab === 'transactions')}>
           <IconRefresh size={16} /> Transactions
         </button>
@@ -223,8 +368,9 @@ function MainApp() {
         </button>
       </nav>
 
-      {/* Acting-as customer selector — only for the operator-style Transaction/UPI consoles */}
-      {showActingAsSelector && (
+      {/* Operator subject — staff and admin only. Customers are always the subject of their own
+          session, so there is nothing to choose. */}
+      {showOperatorSubject && (
         <section
           style={{
             display: 'flex',
@@ -236,32 +382,20 @@ function MainApp() {
             borderBottom: '1px solid var(--color-cream-200)',
           }}
         >
-          <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}>
-            Acting as customer
-          </span>
-          {SEEDED_CUSTOMERS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setCustomerId(c.id)}
-              style={{
-                ...NAV_BUTTON_BASE,
-                padding: 'var(--space-1) var(--space-3)',
-                fontSize: '0.85rem',
-                backgroundColor: customerId === c.id ? 'var(--color-pine-950)' : 'var(--glass-fill-solid)',
-                color: customerId === c.id ? 'var(--color-gold-500)' : 'var(--color-pine-950)',
-              }}
-            >
-              {c.label}
-            </button>
-          ))}
+          <label
+            htmlFor="operator-customer-id"
+            style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-text-secondary)' }}
+          >
+            Acting for customer ID
+          </label>
           <input
-            aria-label="Customer ID"
-            value={customerId}
-            onChange={(e) => setCustomerId(e.target.value)}
+            id="operator-customer-id"
+            value={operatorCustomerId}
+            onChange={(e) => setOperatorCustomerId(e.target.value)}
+            placeholder="cust_profiles UUID — find it in Staff KYC Verification"
             style={{
-              flex: '1 1 260px',
-              minWidth: '240px',
+              flex: '1 1 320px',
+              minWidth: '260px',
               padding: 'var(--space-2) var(--space-3)',
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--color-cream-200)',
@@ -277,8 +411,13 @@ function MainApp() {
         {activeTab === 'profile' && isCustomer && <CustomerProfileView />}
         {activeTab === 'staff-kyc' && isStaffOrAdmin && <StaffKycView />}
         {activeTab === 'admin-staff' && isAdmin && <AdminStaffManagementView />}
-        {activeTab === 'transactions' && <TransactionWorkspace customerId={customerId} />}
-        {activeTab === 'upi' && <UpiWorkspace customerId={customerId} />}
+        {activeTab === 'accounts' &&
+          withResolvedCustomer(
+            <AccountDashboard customerId={effectiveCustomerId} canManageFreeze={isStaffOrAdmin} />
+          )}
+        {activeTab === 'transactions' &&
+          withResolvedCustomer(<TransactionWorkspace customerId={effectiveCustomerId} />)}
+        {activeTab === 'upi' && withResolvedCustomer(<UpiWorkspace customerId={effectiveCustomerId} />)}
         {activeTab === 'showcase' && <ComponentShowcase />}
       </main>
     </div>

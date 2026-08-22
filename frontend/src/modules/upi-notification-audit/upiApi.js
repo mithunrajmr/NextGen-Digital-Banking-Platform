@@ -1,81 +1,49 @@
-const API_BASE = '/api/v1';
+import { apiClient } from '../auth-customer/apiClient.js';
 
 /**
- * Shared request helper.
+ * UPI API.
+ *
+ * All calls route through the shared apiClient, which attaches the auth module's JWT as
+ * `Authorization: Bearer <token>`. SecurityConfig ends with `anyRequest().authenticated()`, so a
+ * bare fetch() here returns 401 regardless of the signed-in session.
  *
  * UPI leans on the ApiError body far more than the HTTP status: INVALID_UPI_PIN, UPI_PIN_LOCKED,
  * UPI_DAILY_COUNT_EXCEEDED, QR_NOT_RECOGNIZED and QR_AMOUNT_MISMATCH all carry the meaning the
- * screen needs to show, so the thrown Error keeps `errorCode` and `status` intact.
+ * screen needs to show, and apiClient lifts `errorCode` and `status` onto the thrown Error so those
+ * codes reach the UI intact.
  */
-async function request(path, { method = 'GET', body, headers = {} } = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
-    body: body ? JSON.stringify(body) : undefined
-  });
-
-  const raw = await res.text();
-  let data = null;
-  if (raw) {
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      data = { message: raw };
-    }
-  }
-
-  if (!res.ok) {
-    const error = new Error(data?.message || `Request failed with status ${res.status}`);
-    error.errorCode = data?.errorCode || `HTTP_${res.status}`;
-    error.status = res.status;
-    throw error;
-  }
-  return data;
-}
 
 export function fetchProfiles(customerId) {
-  return request(`/upi/profile?customerId=${encodeURIComponent(customerId)}`);
+  return apiClient.get(`/upi/profile?customerId=${encodeURIComponent(customerId)}`);
 }
 
 export function createProfile({ customerId, vpa, defaultAccountId, upiPin }) {
-  return request('/upi/profile', {
-    method: 'POST',
-    body: { customerId, vpa, defaultAccountId, upiPin }
-  });
+  return apiClient.post('/upi/profile', { customerId, vpa, defaultAccountId, upiPin });
 }
 
 export function changePin({ vpa, currentUpiPin, newUpiPin }) {
-  return request('/upi/pin', {
-    method: 'POST',
-    body: { vpa, currentUpiPin, newUpiPin }
-  });
+  return apiClient.post('/upi/pin', { vpa, currentUpiPin, newUpiPin });
 }
 
 export function pay({ payerVpa, payeeVpa, amount, upiPin, qrPayload }, idempotencyKey) {
-  return request('/upi/pay', {
-    method: 'POST',
-    headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {},
-    body: { payerVpa, payeeVpa, amount, upiPin, qrPayload: qrPayload || null }
-  });
+  return apiClient.post(
+    '/upi/pay',
+    { payerVpa, payeeVpa, amount, upiPin, qrPayload: qrPayload || null },
+    { headers: idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {} }
+  );
 }
 
 export function generateQr({ vpa, merchantName, fixedAmount, dynamic }) {
-  return request('/upi/qr', {
-    method: 'POST',
-    body: {
-      vpa,
-      merchantName,
-      fixedAmount: fixedAmount === '' || fixedAmount == null ? null : Number(fixedAmount),
-      dynamic
-    }
+  return apiClient.post('/upi/qr', {
+    vpa,
+    merchantName,
+    fixedAmount: fixedAmount === '' || fixedAmount == null ? null : Number(fixedAmount),
+    dynamic
   });
 }
 
 export function scanQr(qrPayload) {
-  return request('/upi/qr/scan', {
-    method: 'POST',
-    body: { qrPayload }
-  });
+  return apiClient.post('/upi/qr/scan', { qrPayload });
 }
 
 export function newIdempotencyKey() {

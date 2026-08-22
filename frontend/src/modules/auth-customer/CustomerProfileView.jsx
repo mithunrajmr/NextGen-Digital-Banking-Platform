@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { useAuth } from './AuthContext.jsx';
-import { customerApi } from './customerApi.js';
 import { StatusBadge } from '../../components/StatusBadge.jsx';
 import { Button } from '../../components/Button.jsx';
 import { IconUser, IconShield, IconAlertTriangle, IconCheckCircle, IconInfo, IconClock, IconBan } from '../../components/Icons.jsx';
@@ -9,43 +8,32 @@ import { KycSubmissionModal } from './KycSubmissionModal.jsx';
 import './CustomerProfileView.css';
 
 export const CustomerProfileView = () => {
-  const { user } = useAuth();
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  // The profile is resolved once in AuthContext, because the account, transaction and UPI modules
+  // all need the cust_profiles id from it. Reading it from context here keeps one copy of the
+  // truth — a second fetch would drift from the customerId those modules are keyed to.
+  const {
+    user,
+    customerProfile: profile,
+    isProfileLoading: loading,
+    profileError: error,
+    refreshCustomerProfile,
+    applyCustomerProfile,
+  } = useAuth();
+
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isKycModalOpen, setIsKycModalOpen] = useState(false);
   const [notification, setNotification] = useState('');
 
-  const loadProfile = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await customerApi.getCustomerProfile();
-      setProfile(data);
-    } catch (err) {
-      if (err.statusCode === 404) {
-        setProfile(null);
-      } else {
-        setError(err.message || 'Unable to load customer profile.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadProfile();
-  }, [loadProfile]);
-
   const handleProfileCreated = (newProfile) => {
-    setProfile(newProfile);
+    // Publish to context, not local state: this is what makes customerId available to the banking
+    // tabs straight after onboarding instead of only after the next reload.
+    applyCustomerProfile(newProfile);
     setNotification('Customer profile created successfully!');
     setTimeout(() => setNotification(''), 4000);
   };
 
   const handleKycSubmitted = (submissionResult) => {
-    loadProfile();
+    refreshCustomerProfile();
     setNotification(`KYC Document uploaded and submitted successfully! Verification reference: ${submissionResult.documentId}`);
     setTimeout(() => setNotification(''), 5000);
   };
@@ -65,7 +53,7 @@ export const CustomerProfileView = () => {
           <IconAlertTriangle size={18} />
           <span>{error}</span>
         </div>
-        <Button variant="secondary" onClick={loadProfile} style={{ alignSelf: 'center', marginTop: 'var(--space-4)' }}>
+        <Button variant="secondary" onClick={refreshCustomerProfile} style={{ alignSelf: 'center', marginTop: 'var(--space-4)' }}>
           Retry
         </Button>
       </div>
