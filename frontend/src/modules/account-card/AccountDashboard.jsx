@@ -3,6 +3,8 @@ import HorizonCard from '../../components/HorizonCard';
 import Button from '../../components/Button';
 import StatusBadge from '../../components/StatusBadge';
 import OpenAccountModal from './OpenAccountModal';
+import IssueCardModal from './IssueCardModal';
+import EditCardLimitsModal from './EditCardLimitsModal';
 import CardManagementView from './CardManagementView';
 import { fetchCustomerAccounts, fetchCustomerCards, freezeAccount, unfreezeAccount } from './accountCardApi';
 import './AccountDashboard.css';
@@ -39,6 +41,8 @@ export default function AccountDashboard({ customerId, canManageFreeze = false }
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isCardModalOpen, setIsCardModalOpen] = useState(false);
+  const [editLimitsCard, setEditLimitsCard] = useState(null);
   const [activeTab, setActiveTab] = useState('accounts');
 
   const loadData = useCallback(async () => {
@@ -78,6 +82,11 @@ export default function AccountDashboard({ customerId, canManageFreeze = false }
     setAccounts((prev) => [...prev, newAccount]);
   };
 
+  const handleCardCreated = async () => {
+    await loadData();
+    setActiveTab('cards');
+  };
+
   const handleCardUpdated = (updatedCard) => {
     setCards((prev) =>
       prev.map((c) => (c.cardId === updatedCard.cardId ? updatedCard : c))
@@ -113,7 +122,16 @@ export default function AccountDashboard({ customerId, canManageFreeze = false }
           <h2>Accounts &amp; Cards Management</h2>
           <p className="dashboard-subtitle">Overview of your bank accounts, debit/credit cards, and balance statements</p>
         </div>
-        <Button onClick={() => setIsModalOpen(true)}>+ Open Account</Button>
+        <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+          <Button onClick={() => setIsModalOpen(true)}>+ Open Account</Button>
+          <Button
+            variant="secondary"
+            disabled={accounts.length === 0}
+            onClick={() => setIsCardModalOpen(true)}
+          >
+            + Issue Card
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -179,7 +197,12 @@ export default function AccountDashboard({ customerId, canManageFreeze = false }
           </div>
         )
       ) : (
-        <CardManagementView cards={cards} onCardUpdated={handleCardUpdated} />
+        <CardManagementView
+          cards={cards}
+          onCardUpdated={handleCardUpdated}
+          onOpenIssueModal={() => setIsCardModalOpen(true)}
+          onEditLimits={(card) => setEditLimitsCard(card)}
+        />
       )}
 
       <OpenAccountModal
@@ -188,6 +211,22 @@ export default function AccountDashboard({ customerId, canManageFreeze = false }
         onClose={() => setIsModalOpen(false)}
         onAccountCreated={handleAccountCreated}
       />
+
+      <IssueCardModal
+        customerId={customerId}
+        accounts={accounts}
+        isOpen={isCardModalOpen}
+        onClose={() => setIsCardModalOpen(false)}
+        onCardCreated={handleCardCreated}
+      />
+
+      <EditCardLimitsModal
+        card={editLimitsCard}
+        isOpen={editLimitsCard !== null}
+        onClose={() => setEditLimitsCard(null)}
+        onLimitsUpdated={loadData}
+      />
     </div>
   );
 }
+

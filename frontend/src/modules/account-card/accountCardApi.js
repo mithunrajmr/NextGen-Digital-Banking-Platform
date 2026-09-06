@@ -47,3 +47,8 @@ export async function blockCard(cardId, reason) {
 export async function unblockCard(cardId) {
   return apiClient.post(`/cards/${encodeURIComponent(cardId)}/unblock`);
 }
+
+export async function updateCardLimits(cardId, payload) {
+  return apiClient.put(`/cards/${encodeURIComponent(cardId)}/limits`, payload);
+}
+

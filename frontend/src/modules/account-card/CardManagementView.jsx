@@ -28,7 +28,7 @@ const cardTone = (status) => {
   return 'info';
 };
 
-export default function CardManagementView({ cards, onCardUpdated }) {
+export default function CardManagementView({ cards, onCardUpdated, onOpenIssueModal, onEditLimits }) {
   const [loadingCardId, setLoadingCardId] = useState(null);
   const [error, setError] = useState('');
 
@@ -48,7 +48,16 @@ export default function CardManagementView({ cards, onCardUpdated }) {
   };
 
   if (!cards || cards.length === 0) {
-    return <div className="card-empty-state">No active debit or credit cards issued yet.</div>;
+    return (
+      <div className="card-empty-state" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)' }}>
+        <span>No active debit or credit cards issued yet.</span>
+        {onOpenIssueModal && (
+          <Button onClick={onOpenIssueModal}>
+            Issue Debit/Credit Card
+          </Button>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -80,17 +89,28 @@ export default function CardManagementView({ cards, onCardUpdated }) {
                 <div>Daily POS Limit: <strong>{formatMoney(card.dailyPosLimit)}</strong></div>
                 <div>Daily ATM Limit: <strong>{formatMoney(card.dailyAtmLimit)}</strong></div>
               </div>
-              <Button
-                variant={card.status === 'BLOCKED' ? 'primary' : 'secondary'}
-                disabled={loadingCardId === card.cardId}
-                onClick={() => handleToggleBlock(card)}
-              >
-                {loadingCardId === card.cardId
-                  ? 'Updating...'
-                  : card.status === 'BLOCKED'
-                  ? 'Unblock Card'
-                  : 'Block Card'}
-              </Button>
+              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                {onEditLimits && (
+                  <Button
+                    variant="secondary"
+                    disabled={card.status === 'BLOCKED' || loadingCardId === card.cardId}
+                    onClick={() => onEditLimits(card)}
+                  >
+                    Edit Limits
+                  </Button>
+                )}
+                <Button
+                  variant={card.status === 'BLOCKED' ? 'primary' : 'secondary'}
+                  disabled={loadingCardId === card.cardId}
+                  onClick={() => handleToggleBlock(card)}
+                >
+                  {loadingCardId === card.cardId
+                    ? 'Updating...'
+                    : card.status === 'BLOCKED'
+                    ? 'Unblock Card'
+                    : 'Block Card'}
+                </Button>
+              </div>
             </div>
           </div>
         ))}
